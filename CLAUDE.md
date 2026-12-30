@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Мониторинг графика отключений ДТЭК (Киевская обл., dtek-kem.com.ua): скрапер на Python публикует график в Telegram-бот на Cloudflare Worker и в Firebase для карты `svitlo-map` (отдельный проект). Комментарии и логи — на русском, тексты бота и картинок — на украинском.
+Мониторинг графика отключений ДТЭК (Киев, dtek-kem.com.ua): скрапер на Python публикует график в Telegram-бот на Cloudflare Worker и в Firebase для карты `svitlo-map` (отдельный проект). Комментарии и логи — на русском, тексты бота и картинок — на украинском.
 
 ## Команды
 
