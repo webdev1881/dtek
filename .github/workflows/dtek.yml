@@ -16,7 +16,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,11 +39,12 @@ jobs:
             logs/monitor.log
             debug/
           retention-days: 3
-      # cron у GitHub срабатывает нерегулярно, поэтому каждый запуск ставит в очередь следующий
+      # cron у GitHub срабатывает нерегулярно, поэтому каждый запуск ставит в очередь следующий.
+      # Пауза держит concurrency-группу, так что и запуски по cron идут не чаще раза в 15 минут
       - name: Запустить следующий проход
         if: always()
         run: |
-          sleep 120
+          sleep 900
           gh workflow run dtek.yml --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

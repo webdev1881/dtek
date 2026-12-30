@@ -4,6 +4,7 @@
 
 const GROUPS = Array.from({ length: 60 }, (_, i) => `GPV${i + 1}.1`);
 const label = (g) => g.slice(3);
+const STALE_MS = 60 * 60 * 1000; // дольше этого без успешной проверки сайта — данные считаем устаревшими
 
 // ---------- Telegram ----------
 
@@ -56,14 +57,20 @@ async function setGroups(env, chatId, groups) {
 
 // ---------- Отправка графика ----------
 
-async function sendSchedule(env, chatId, group, title = '') {
-  const meta = (await getJSON(env, 'meta')) || {};
+async function sendSchedule(env, chatId, group, title = '', freshMeta = null) {
+  const meta = freshMeta || (await getJSON(env, 'meta')) || {};
   const days = await getJSON(env, `img:${group}`);
   if (!days || !days.length) {
     await tg(env, 'sendMessage', { chat_id: chatId, text: `Графік групи ${label(group)} ще не отримано.` });
     return false;
   }
-  const caption = [title, `Сайт: ${meta.update ?? '?'}`, `Перевірено: ${meta.checked ?? '?'}`].filter(Boolean).join('\n');
+  const stale = Date.now() - (meta.checkedAt || 0) > STALE_MS;
+  const caption = [
+    title,
+    stale && '⚠ Дані можуть бути застарілими',
+    `Сайт: ${meta.update ?? '?'}`,
+    `Перевірено: ${meta.checked ?? '?'}`,
+  ].filter(Boolean).join('\n');
   let ok = false;
   for (const day of days) ok = (await sendPhoto(env, chatId, day.png, caption)) || ok;
   return ok;
@@ -156,7 +163,7 @@ async function notifyAll(env, meta) {
       for (const g of Object.keys(groups)) {
         const hash = (meta.hashes && meta.hashes[g]) || '';
         if (hash === groups[g]) continue;
-        if (await sendSchedule(env, chatId, g, 'Графік змінився!')) {
+        if (await sendSchedule(env, chatId, g, 'Графік змінився!', meta)) {
           groups[g] = hash;
           changed = true;
         }
@@ -181,13 +188,15 @@ async function onApi(request, env, ctx, path) {
   }
   if (path === '/commit') {
     // body.meta = { update, checked, hash, hashes: {group: hash} }
-    await putJSON(env, 'meta', body.meta);
-    ctx.waitUntil(notifyAll(env, body.meta));
+    const meta = { ...body.meta, checkedAt: Date.now() };
+    await putJSON(env, 'meta', meta);
+    ctx.waitUntil(notifyAll(env, meta));
     return Response.json({ ok: true });
   }
   if (path === '/touch') {
     const meta = (await getJSON(env, 'meta')) || {};
     meta.checked = body.checked;
+    meta.checkedAt = Date.now();
     await putJSON(env, 'meta', meta);
     return Response.json({ ok: true });
   }
