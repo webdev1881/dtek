@@ -35,7 +35,6 @@ class DTEKMonitor:
         self.failed_requests = 0
         self.driver = None
         self.first_load = True
-        self.blocked = False
         
         # Создаем папки
         for directory in [self.log_dir, self.debug_dir]:
@@ -57,11 +56,10 @@ class DTEKMonitor:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
         # Определяем тип ответа
-        # Скрипт Incapsula есть и на нормальной странице, поэтому блокировку узнаём по тексту заглушки
-        if 'DisconSchedule.fact = ' in html_content:
-            response_type = 'SUCCESS'
-        elif 'Request unsuccessful. Incapsula' in html_content:
+        if 'Incapsula' in html_content or 'incapsula' in html_content.lower():
             response_type = 'BLOCKED'
+        elif '<!DOCTYPE html>' in html_content and ('ДТЕК' in html_content or 'dtek' in html_content.lower()):
+            response_type = 'SUCCESS'
         else:
             response_type = 'UNKNOWN'
         
@@ -77,7 +75,7 @@ class DTEKMonitor:
         return debug_file, response_type
     
     def save_successful_result(self, scripts_data, html_content):
-        """Сохранение результата в лог-файлы. Возвращает True, если график найден"""
+        """Сохранение успешного результата в лог-файлы"""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
         # Сохраняем JSON
@@ -115,12 +113,11 @@ class DTEKMonitor:
         
         self.log_message(f"✓ Результаты сохранены: {json_file}", "SUCCESS")
 
-        has_schedule = self.save_schedule(html_content, timestamp)
+        self.save_schedule(html_content, timestamp)
 
         # Обновляем последний успешный результат
         with open('dtek_scripts.json', 'w', encoding='utf-8') as f:
             json.dump(scripts_data, f, ensure_ascii=False, indent=2)
-        return has_schedule
     
     def extract_schedule(self, html_content):
         """Достаём график отключений из inline-скрипта (DisconSchedule.fact = {...})"""
@@ -140,7 +137,7 @@ class DTEKMonitor:
         fact = self.extract_schedule(html_content)
         if not fact:
             self.log_message("График отключений (DisconSchedule.fact) не найден на странице", "WARNING")
-            return False
+            return
 
         with open(os.path.join(self.log_dir, f'schedule_{timestamp}.json'), 'w', encoding='utf-8') as f:
             json.dump(fact, f, ensure_ascii=False, indent=2)
@@ -151,7 +148,6 @@ class DTEKMonitor:
         self.log_message(f"✓ График отключений: групп {len(groups)}, обновлено на сайте: {fact.get('update')}", "SUCCESS")
         
         publish.publish(fact, self.log_message)
-        return True
 
     def init_driver(self):
         """Инициализация Chrome WebDriver с максимальной защитой от детекта"""
@@ -302,7 +298,6 @@ class DTEKMonitor:
                 pass
             
             # Проверяем на блокировку
-            self.blocked = response_type == 'BLOCKED'
             if response_type == 'BLOCKED':
                 self.log_message(f"⚠ ЗАБЛОКИРОВАНО Incapsula! Debug: {debug_file}", "WARNING")
                 self.log_message("Попробуем подождать дольше при следующем запросе...", "WARNING")
@@ -338,9 +333,7 @@ class DTEKMonitor:
                             self.log_message(f"  Script {i}: INLINE ({len(content)} chars)")
                     
                     # Сохраняем результаты
-                    if not self.save_successful_result(results, html):
-                        self.failed_requests += 1
-                        return False
+                    self.save_successful_result(results, html)
                     self.successful_requests += 1
                     self.log_message(f"✓ УСПЕШНО: {len(scripts)} скриптов сохранено", "SUCCESS")
                     return True
@@ -349,7 +342,33 @@ class DTEKMonitor:
                     self.failed_requests += 1
                     return False
             else:
-                self.log_message(f"⚠ На странице нет графика (DisconSchedule.fact). Debug: {debug_file}", "WARNING")
+                self.log_message(f"⚠ UNKNOWN тип ответа. Debug: {debug_file}", "WARNING")
+                # Проверяем содержимое
+                if 'shutdowns' in html.lower() or 'відключення' in html.lower():
+                    self.log_message("Но найдены ключевые слова! Возможно, это успех...", "INFO")
+                    # Пробуем парсить
+                    soup = BeautifulSoup(html, 'html.parser')
+                    scripts = soup.find_all('script')
+                    if scripts:
+                        self.log_message(f"Найдено {len(scripts)} скриптов!", "SUCCESS")
+                        # Обрабатываем как успех
+                        results = []
+                        for i, script in enumerate(scripts, 1):
+                            content = script.string.strip() if script.string else ''
+                            script_info = {
+                                'index': i,
+                                'src': script.get('src', ''),
+                                'type': script.get('type', ''),
+                                'id': script.get('id', ''),
+                                'content': content,
+                                'content_length': len(content)
+                            }
+                            results.append(script_info)
+                        
+                        self.save_successful_result(results, html)
+                        self.successful_requests += 1
+                        return True
+                
                 self.failed_requests += 1
                 return False
                 
@@ -429,10 +448,6 @@ def run_once():
         for attempt in range(1, 4):
             if monitor.parse_once(attempt):
                 ok = True
-                break
-            if monitor.blocked:
-                # Повторные запросы сразу после блокировки могут её продлить — ждём следующего запуска
-                monitor.log_message("Блокировка Incapsula: повторять не будем до следующего запуска", "WARNING")
                 break
             time.sleep(5)
     finally:

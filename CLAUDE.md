@@ -34,8 +34,8 @@ GitHub Actions: p.py --once (Selenium) → publish.py ─┬→ Firebase schedul
                                                      └→ schedule_image.py (PNG) → Worker + KV → Telegram
 ```
 
-- **Планирование.** Cron в GitHub срабатывает нерегулярно, поэтому каждый запуск `dtek.yml` через 15 минут сам ставит следующий (`gh workflow run`). `concurrency: dtek` не даёт им идти параллельно, а пауза внутри неё ограничивает частоту запросов к сайту (чаще — риск блокировки Incapsula). Чтобы остановить цикл, workflow надо отключить, а не просто отменить запуск.
-- **Скрапер** (`p.py`) открывает страницу в Chrome, определяет тип ответа (`SUCCESS`/`BLOCKED`/`UNKNOWN`) и достаёт `DisconSchedule.fact` из inline-скрипта. Успех — только если график найден; после `BLOCKED` повторов в этом запуске нет. Слово `Incapsula` есть и на нормальной странице, поэтому блокировка определяется по `Request unsuccessful. Incapsula`. Формат данных и статусы часов описаны в навыке `dtek-schedule`, разбор блокировок Incapsula — в `diagnose-block`.
+- **Планирование.** Cron в GitHub срабатывает нерегулярно, поэтому каждый запуск `dtek.yml` через 2 минуты сам ставит следующий (`gh workflow run`). `concurrency: dtek` не даёт им идти параллельно. Чтобы остановить цикл, workflow надо отключить, а не просто отменить запуск.
+- **Скрапер** (`p.py`) открывает страницу в Chrome, определяет тип ответа (`SUCCESS`/`BLOCKED`/`UNKNOWN`) и достаёт `DisconSchedule.fact` из inline-скрипта. Формат данных и статусы часов описаны в навыке `dtek-schedule`, разбор блокировок Incapsula — в `diagnose-block`.
 - **Публикация** (`publish.py`). Firebase перезаписывается при каждом проходе. Для Worker сначала сравнивается хеш `fact.data` с `GET /state`: совпал — только `/touch` (время проверки), иначе `/upload` картинок пачками по `BATCH` групп и затем `/commit` с метаданными. Именно `/commit` запускает рассылку, поэтому он должен идти последним.
 - **Ошибки публикации не роняют запуск**: они только пишутся в лог, workflow остаётся зелёным. Незаданные секреты тоже дают лишь WARNING.
 - **Worker** (`worker/src/index.js`) сам ничего не рисует и не парсит: отдаёт готовые PNG из KV. Маршруты: `/webhook` для Telegram (проверка `WEBHOOK_SECRET`), остальные — для скрапера (Bearer `UPLOAD_TOKEN`).
@@ -44,7 +44,7 @@ GitHub Actions: p.py --once (Selenium) → publish.py ─┬→ Firebase schedul
 
 | Ключ | Значение |
 |---|---|
-| `meta` | `{update, checked, checkedAt, hash, hashes: {группа: хеш}}`; `checkedAt` (мс) ставит Worker, старше часа — в подписи предупреждение |
+| `meta` | `{update, checked, hash, hashes: {группа: хеш}}` |
 | `img:<группа>` | `[{ts, png(base64)}]` по дням |
 | `sub:<chatId>` | `{groups: {группа: хеш последнего отправленного графика}}` |
 
