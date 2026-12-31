@@ -180,9 +180,22 @@ class DTEKMonitor:
             # Отключаем уведомления и другие всплывающие окна
             chrome_options.add_argument('--disable-notifications')
             chrome_options.add_argument('--disable-popup-blocking')
-            
+
+            # Incapsula блокирует IP дата-центров (GitHub Actions, VDS), поэтому на сервере Chrome ходит
+            # через SOCKS-туннель с выходом на домашнем IP: DTEK_PROXY=socks5://127.0.0.1:1080
+            proxy = os.environ.get('DTEK_PROXY')
+            if proxy:
+                chrome_options.add_argument(f'--proxy-server={proxy}')
+                self.log_message(f"Прокси: {proxy}")
+
+            # В Docker-образе Chromium и chromedriver из пакетов Debian (CHROME_BIN, CHROMEDRIVER);
+            # без них Selenium сам находит Chrome, как раньше
+            if os.environ.get('CHROME_BIN'):
+                chrome_options.binary_location = os.environ['CHROME_BIN']
+            service = Service(os.environ['CHROMEDRIVER']) if os.environ.get('CHROMEDRIVER') else None
+
             # Создаем драйвер
-            self.driver = webdriver.Chrome(options=chrome_options)
+            self.driver = webdriver.Chrome(options=chrome_options, service=service)
             
             # Устанавливаем таймауты
             self.driver.set_page_load_timeout(30)
